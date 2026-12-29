@@ -267,7 +267,9 @@ function apply(d,op){
 async function api(path,opt={}){
  const r=await fetch(`${SUPABASE_URL}/rest/v1/${TABLE_NAME}${path}`,{...opt,signal:AbortSignal.timeout(8000),headers:{apikey:SUPABASE_ANON_KEY,Authorization:'Bearer '+SUPABASE_ANON_KEY,'Content-Type':'application/json',...opt.headers}});
  if(!r.ok)throw Error(String(r.status));
- return r.status==204?null:r.json();
+ const txt=await r.text();
+ if(!txt)return null;
+ try{return JSON.parse(txt)}catch{return null}
 }
 const setStatus=t=>$('#status').textContent=t;
 
