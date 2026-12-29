@@ -143,9 +143,9 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 const safe=u=>/^(https?:\/\/|data:image\/)/i.test(u||'')?esc(u):'';
 const same=(a,b)=>String(a??'').trim().toLowerCase()==String(b??'').trim().toLowerCase();
 const isHex=x=>typeof x==='string'&&/^#[0-9a-f]{6}$/i.test(x.trim());
-const hex=x=>isHex(x)?x.trim():'#8d8d94';
+const hex=x=>isHex(x)?x.trim().toUpperCase():'#8D8D94';
 const rgb=x=>{const s=hex(x);return[1,3,5].map(i=>parseInt(s.slice(i,i+2),16))};
-const mix=(x,t,p)=>{const c=rgb(x);return'#'+c.map(v=>Math.round(v+(t-v)*p).toString(16).padStart(2,'0')).join('')};
+const mix=(x,t,p)=>{const c=rgb(x);return'#'+c.map(v=>Math.round(v+(t-v)*p).toString(16).padStart(2,'0')).join('').toUpperCase()};
 const moodOf=m=>MOOD[m]||MOOD['Lainnya'];
 const any=a=>a[Math.random()*a.length|0];
 
@@ -169,7 +169,76 @@ const catOf=i=>{const v=String(get(i,'category')).trim();return !v||same(v,'Umum
 const idOf=i=>keyOf(i).trim();
 const label=c=>c=='Pengen kesitu'?'Pengen Kesitu':c=='Lainnya'?'Umum':c;
 
-const PALETTE=['#61BB46','#FDB827','#F5821F','#E03A3E','#963D97','#009DDC','#4EA8DE','#80ED99','#F4A261','#E76F51','#A8DADC','#BDB2FF'];
+// Generate 300 warna unik (25 hue x 12 variasi tone: terang -> gelap)
+const CORE_HEX = new Set(['#FDB827','#61BB46','#F5821F','#E03A3E','#963D97','#009DDC']);
+function hslToHex(h, s, l) {
+  s /= 100; l /= 100;
+  const k = n => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return '#' + [f(0), f(8), f(4)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+
+const PALETTE_300 = (() => {
+  const hues = Array.from({ length: 25 }, (_, i) => Math.round((i * 360) / 25)); // 25 keluarga warna
+  const tones = [
+    [82, 68], [76, 56], [85, 76], [70, 44], [90, 62], [65, 36],
+    [88, 52], [72, 72], [60, 48], [92, 78], [68, 60], [58, 34]
+  ]; // 12 variasi saturasi & lightness (tone)
+  const out = [];
+  for (const h of hues) {
+    for (const [s, l] of tones) {
+      const c = hslToHex(h, s, l);
+      if (!CORE_HEX.has(c) && !out.includes(c)) out.push(c);
+    }
+  }
+  return out.slice(0, 300);
+})();
+
+function hexToHsl(hexStr) {
+  let [r, g, b] = rgb(hexStr).map(v => v / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  let h = 0, s = 0, l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60;
+  }
+  return [h, s * 100, l * 100];
+}
+
+function colorDist(a, b) {
+  const [r1, g1, b1] = rgb(a), [r2, g2, b2] = rgb(b);
+  return Math.hypot(r1 - r2, g1 - g2, b1 - b2);
+}
+
+function pickDistinctColor(extraUsed = []) {
+  const used = new Set([
+    ...CORE_HEX,
+    ...((!Array.isArray(doc) && doc?.categories) || []).map(c => hex(c.color)),
+    ...extraUsed.map(c => hex(c))
+  ]);
+  const available = PALETTE_300.filter(c => !used.has(c));
+  if (!available.length) return '#8D8D94';
+
+  // Prioritas 1: ambil dari keluarga hue (30° per ember) yang belum pernah dipakai
+  const usedHues = new Set([...used].map(c => Math.round(hexToHsl(c)[0] / 30) % 12));
+  const newHuePool = available.filter(c => !usedHues.has(Math.round(hexToHsl(c)[0] / 30) % 12));
+
+  // Jika masih ada warna lain (hue baru), utamakan itu; jika habis, pilih dari tone paling kontras
+  const pool = newHuePool.length ? newHuePool : available;
+
+  // Urutkan berdasarkan jarak kontras minimum terbesar dari semua warna yang sudah ada, lalu acak dari 5 terbaik
+  const ranked = pool
+    .map(c => ({ c, d: Math.min(...[...used].map(u => colorDist(c, u))) }))
+    .sort((a, b) => b.d - a.d);
+
+  const top = ranked.slice(0, Math.min(5, ranked.length));
+  return top[Math.floor(Math.random() * top.length)].c;
+}
 
 function apply(d,op){
  if(!op)return d;
@@ -177,7 +246,7 @@ function apply(d,op){
   const have=((!Array.isArray(d)&&d?.categories)||[]).filter(c=>c&&typeof c.name==='string');
   if(have.some(c=>same(c.name,op.cat.name)))return d;
   let slot=op.cat.slot||0;while(have.some(c=>c.slot===slot))slot++;
-  const rawColor=isHex(op.cat.color)?op.cat.color.trim():PALETTE[slot%PALETTE.length];
+  const rawColor=isHex(op.cat.color)?hex(op.cat.color):pickDistinctColor(have.map(c=>c.color));
   return{...(Array.isArray(d)?{items:d}:(d||{})),categories:[...have,{name:op.cat.name,slot,color:rawColor}]};
  }
  const a=[...list(d)],n=a.findIndex(i=>keyOf(i)===op.key);
@@ -321,7 +390,15 @@ function syncCats(){
  const saved=((!Array.isArray(doc)&&doc?.categories)||[]).filter(c=>c&&typeof c.name==='string');
  let next=saved.reduce((n,c)=>Math.max(n,(Number(c?.slot)||0)+1),0);
  const all=[...saved];
- for(const i of list()){const n=catOf(i);if(n!='Lainnya'&&!CORE.includes(n)&&!all.some(c=>same(c.name,n)))all.push({name:n,slot:next,color:PALETTE[next++%PALETTE.length]})}
+ const assignedColors=saved.map(c=>hex(c.color));
+ for(const i of list()){
+  const n=catOf(i);
+  if(n!='Lainnya'&&!CORE.includes(n)&&!all.some(c=>same(c.name,n))){
+   const col=pickDistinctColor(assignedColors);
+   assignedColors.push(col);
+   all.push({name:n,slot:next++,color:col});
+  }
+ }
  CATS.length=5;
  for(const c of all){
   if(CATS.some(x=>same(x,c.name)))continue;CATS.push(c.name);
@@ -366,7 +443,8 @@ function addCat(){
  const old=['Semua','Umum',...CATS].find(c=>same(c,name));
  adding=false;
  if(old){toast('Kategori itu udah ada.');return render()}
- S.cat=name;commit({cat:{name,slot:CATS.length-5,color:PALETTE[(CATS.length-5)%PALETTE.length]}});
+ S.cat=name;
+ commit({cat:{name,slot:CATS.length-5,color:pickDistinctColor()}});
 }
 
 const f=$('#f'),el=f.elements,dlg=$('#dlg');
