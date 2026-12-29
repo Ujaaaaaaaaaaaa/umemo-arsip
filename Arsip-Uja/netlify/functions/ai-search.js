@@ -17,14 +17,19 @@ export default async (req) => {
       id, title, category, tags, note, aiSummary
     }));
 
-    const prompt = `Kamu teman kurator desain untuk arsip umemo.
-Brief: "${query}"
-Data: ${JSON.stringify(compact)}
-Balas HANYA JSON valid:
-{"summary":"1-2 kalimat santai","matches":[{"id":"...","reason":"1 kalimat santai"}]}`;
+    const prompt = `Kamu adalah teman kurator desain untuk arsip umemo.
+Brief pengguna: "${query}"
+Daftar arsip (JSON): ${JSON.stringify(compact)}
+
+Tugas:
+1. Pilih item yang relevan secara langsung MAUPUN lewat makna/sinonim lintas bahasa (misal "kaca" nyambung ke "glass block", "glazing", atau pencahayaan alami).
+2. Tulis "summary" 1-2 kalimat bahasa Indonesia santai sehari-hari (tanpa istilah teknis).
+3. Untuk tiap item di "matches", tulis "reason" 1 kalimat santai yang jelas kenapa kartu ini nyambung.
+4. Balas HANYA JSON valid:
+{"summary":"...","matches":[{"id":"...","reason":"..."}]}`;
 
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
