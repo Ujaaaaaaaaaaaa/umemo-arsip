@@ -1,3 +1,6 @@
+const json = (body, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
 async function imageToInlineData(thumb) {
   if (!thumb) return null;
   if (thumb.startsWith('data:image/')) {
@@ -7,7 +10,7 @@ async function imageToInlineData(thumb) {
   }
   if (/^https?:\/\//i.test(thumb)) {
     try {
-      const r = await fetch(thumb, { signal: AbortSignal.timeout(5000) });
+      const r = await fetch(thumb, { signal: AbortSignal.timeout(3000) });
       if (!r.ok) return null;
       const mimeType = r.headers.get('content-type')?.split(';')[0] || 'image/jpeg';
       if (!mimeType.startsWith('image/')) return null;
@@ -23,54 +26,49 @@ async function imageToInlineData(thumb) {
 
 export default async (req) => {
   if (req.method !== 'POST') return new Response('Method Not Allowed', { status: 405 });
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return new Response(JSON.stringify({ error: 'Missing GEMINI_API_KEY' }), { status: 500 });
 
-  const { item } = await req.json();
-  const textParts = [
-    `Judul: ${item.title || ''}`,
-    `Kategori: ${item.category || ''}`,
-    `Tag: ${(Array.isArray(item.tags) ? item.tags.join(', ') : item.tags) || ''}`,
-    `Catatan brief: ${item.note || ''}`,
-    `URL: ${item.url || ''}`
-  ].join('\n');
+  try {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) return json({ error: 'Missing GEMINI_API_KEY' }, 500);
 
-  const prompt = `Analisis referensi arsip desain/visual ini secara objektif.
-Jika ada gambar, deskripsikan elemen visual konkretnya (bentuk, proporsi, atap, tritisan, bukaan, material, warna, suasana, fungsi).
-Tulis 2-3 kalimat padat dalam bahasa Indonesia agar mudah ditemukan lewat brief lintas gaya.
+    const { item = {} } = await req.json();
+    const info = [
+      `Judul: ${item.title || ''}`,
+      `Kategori: ${item.category || ''}`,
+      `Tag: ${(Array.isArray(item.tags) ? item.tags.join(', ') : item.tags) || ''}`,
+      `Catatan brief: ${item.note || ''}`,
+      `URL: ${item.url || ''}`
+    ].join('\n');
 
-${textParts}`;
+    const prompt = `Analisis satu referensi desain/visual dari arsip umemo milik Uja. Balas HANYA JSON valid:
+{"aiSummary":"...","momoNote":"..."}
 
-  const parts = [{ text: prompt }];
-  const inlineData = await imageToInlineData(item.thumb);
-  if (inlineData) parts.push({ inlineData });
+- aiSummary: 2-3 kalimat padat dan objektif dalam bahasa Indonesia. Kalau ada gambar, sebut elemen visual konkretnya (bentuk, proporsi, material, warna, suasana, fungsi) supaya mudah dicari.
+- momoNote: 1 kalimat, maksimal 100 karakter, dengan suara MOMO (teman kurator yang santai, menyebut diri "aku"). Jelaskan kenapa referensi ini layak Uja lihat lagi. Tanpa istilah teknis, jangan mengarang detail yang tidak ada.
 
-  const sumRes = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contents: [{ parts }] })
-    }
-  );
-  const sumJson = await sumRes.json();
-  const aiSummary = sumJson?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || textParts;
+${info}`;
 
-  const embRes = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent?key=${apiKey}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: 'models/text-embedding-004',
-        content: { parts: [{ text: `${textParts}\nDeskripsi visual & konteks: ${aiSummary}` }] }
-      })
-    }
-  );
-  const embJson = await embRes.json();
-  const embedding = embJson?.embedding?.values || [];
+    const parts = [{ text: prompt }];
+    const image = await imageToInlineData(item.thumbnail || item.thumb || item.image || item.thumbnailUrl);
+    if (image) parts.push({ inlineData: image });
 
-  return new Response(JSON.stringify({ aiSummary, embedding }), {
-    headers: { 'Content-Type': 'application/json' }
-  });
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(6000),
+        body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: 'application/json' } })
+      }
+    );
+    const data = await res.json();
+    if (!res.ok) throw new Error(data?.error?.message || res.status);
+
+    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const out = JSON.parse(text.replace(/```json|```/gi, '').trim());
+    return json({ aiSummary: String(out.aiSummary || '').trim(), momoNote: String(out.momoNote || '').trim() });
+  } catch (err) {
+    console.error('ai-index:', err?.message || err);
+    return json({ error: 'gagal' }, 502);
+  }
 };
