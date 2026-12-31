@@ -47,8 +47,9 @@ h1 span{color:#fff}
 .card.pick{box-shadow:inset 0 0 0 1.5px var(--c)}
 .card.other{opacity:.55}.card.other:hover,.card.other:focus-within{opacity:1}
 #grid:has(.pick:hover) .card:not(:hover){opacity:.4}
-.thumb{display:block;width:100%;height:140px;border-radius:16px;overflow:hidden;background:var(--c)}
+.thumb{position:relative;display:block;width:100%;height:140px;border-radius:16px;overflow:hidden;background:var(--c)}
 .thumb img{display:block;width:100%;height:100%;object-fit:cover}
+.umemo-thumb-fallback{display:flex;align-items:center;justify-content:center;width:100%;height:100%;padding:10px;text-align:center;background:rgba(12,12,13,.55);color:#f4f4f6;font-size:12px;font-weight:500;letter-spacing:.02em}
 .card h3{margin:10px 4px 2px;font:500 14px/1.4 Inter,sans-serif;overflow-wrap:anywhere}
 .card small{display:flex;align-items:center;gap:6px;margin:0 4px 4px;font-size:12px;color:#aeaeb6}
 .card small i{width:7px;height:7px;border-radius:50%;background:var(--c);flex:none}
@@ -202,7 +203,7 @@ const any=a=>a[Math.random()*a.length|0];
 
 let timer;
 function toast(t){const n=$('#toast');if(!n)return;(dlg?.open?dlg:document.body).append(n);n.textContent=t;n.hidden=false;clearTimeout(timer);timer=setTimeout(()=>n.hidden=true,3500)}
-addEventListener('error',e=>toast(`Error: ${e.message||'script'}`));
+addEventListener('error',e=>{if(e?.target&&e.target.tagName==='IMG')return;toast(`Error: ${e.message||'script'}`)});
 addEventListener('unhandledrejection',e=>toast(`Error: ${e.reason?.message||e.reason||'jaringan'}`));
 
 const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
@@ -411,7 +412,7 @@ function card(i){
  const id=idOf(i),pick=S.picks.has(id),u=safe(get(i,'url')),t=safe(get(i,'thumb')),why=S.picks.get(id);
  const cls=pick?' pick':S.status=='matched'?' other':'';
  const c=hex(moodOf(catOf(i))[0]);
- return `<article data-id="${esc(id)}" class="card${cls}" style="--c:${c}"><a ${u?`href="${u}" target="_blank" rel="noopener"`:`href="#" data-edit="${esc(id)}"`}><span class="thumb">${t?`<img src="${t}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`:''}</span><h3>${esc(get(i,'title'))}</h3><small><i></i>${pick?'Pilihan MOMO · ':''}${esc(label(catOf(i)))}</small></a>${why?`<p class="reason" tabindex="0"><svg class="momo" viewBox="-12 -12 24 24" aria-hidden="true">${marks}</svg>${esc(why)}</p>`:''}<button class="edit" data-edit="${esc(id)}">Edit</button></article>`;
+ return `<article data-id="${esc(id)}" data-url="${u}" class="card${cls}" style="--c:${c}"><a ${u?`href="${u}" target="_blank" rel="noopener"`:`href="#" data-edit="${esc(id)}"`}><span class="thumb">${t?`<img src="${t}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">`:`<span class="umemo-thumb-fallback">${esc(label(catOf(i)))}</span>`}</span><h3>${esc(get(i,'title'))}</h3><small><i></i>${pick?'Pilihan MOMO · ':''}${esc(label(catOf(i)))}</small></a>${why?`<p class="reason" tabindex="0"><svg class="momo" viewBox="-12 -12 24 24" aria-hidden="true">${marks}</svg>${esc(why)}</p>`:''}<button class="edit" data-edit="${esc(id)}">Edit</button></article>`;
 }
 
 let last='',talk=0;
@@ -675,6 +676,35 @@ if(share.has){
  if(!share.url&&!share.note&&!share.title)toast('Link-nya belum kebawa. Tempel manual, ya.');
  requestAnimationFrame(()=>setTimeout(boot));
 }else boot();
+
+// Fallback aman tanpa R2: kalau thumbnail 403/gagal dimuat, ganti jadi label sumber yang rapi
+(()=>{
+ const applyFallback=img=>{
+  if(!img||img.dataset.fbDone==='1')return;
+  img.dataset.fbDone='1';
+  img.onerror=null;
+  const wrap=img.closest('.thumb');
+  const card=img.closest('[data-id]');
+  const rawUrl=(card?.dataset?.url||'').toLowerCase();
+  const catText=card?.querySelector('small')?.textContent?.replace(/^Pilihan MOMO\s*·\s*/,'').trim()||'Saved Link';
+  const badge=rawUrl.includes('tiktok')?'TikTok Archive':(rawUrl.includes('instagram')||rawUrl.includes('cdninstagram'))?'Instagram Archive':catText;
+  img.remove();
+  if(wrap&&!wrap.querySelector('.umemo-thumb-fallback')){
+   const span=document.createElement('span');
+   span.className='umemo-thumb-fallback';
+   span.textContent=badge;
+   wrap.append(span);
+  }
+ };
+ document.addEventListener('error',e=>{
+  if(e.target&&e.target.tagName==='IMG')applyFallback(e.target);
+ },true);
+ const sweep=()=>document.querySelectorAll('#grid img').forEach(img=>{
+  if(img.complete&&img.naturalWidth===0)applyFallback(img);
+ });
+ addEventListener('load',sweep);
+ new MutationObserver(sweep).observe($('#grid'),{childList:true,subtree:true});
+})();
 </script>
 </body>
 </html>
