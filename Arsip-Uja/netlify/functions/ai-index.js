@@ -41,10 +41,13 @@ export default async (req) => {
     ].join('\n');
 
     const prompt = `Analisis satu referensi desain/visual dari arsip umemo milik Uja. Balas HANYA JSON valid:
-{"aiSummary":"...","momoNote":"..."}
+{"aiSummary":"...","momo":[{"judul":"...","alasan":"..."},{"judul":"...","alasan":"..."},{"judul":"...","alasan":"..."}]}
 
 - aiSummary: 2-3 kalimat padat dan objektif dalam bahasa Indonesia. Kalau ada gambar, sebut elemen visual konkretnya (bentuk, proporsi, material, warna, suasana, fungsi) supaya mudah dicari.
-- momoNote: 1 kalimat, maksimal 100 karakter, dengan suara MOMO (teman kurator yang santai, menyebut diri "aku"). Jelaskan kenapa referensi ini layak Uja lihat lagi. Tanpa istilah teknis, jangan mengarang detail yang tidak ada.
+- momo: 3 versi yang saling berbeda sudut pandang, ditulis MOMO (teman kurator yang santai, menyebut diri "aku"). Pelajari dulu judul, catatan, tag, kategori, dan gambarnya.
+  - judul: headline buatanmu sendiri, maksimal 34 karakter. JANGAN menyalin judul asli, nama akun, atau embel-embel platform. Angkat idenya.
+  - alasan: 1 kalimat, maksimal 80 karakter, kenapa ini layak Uja lihat lagi.
+  Tanpa istilah teknis, jangan mengarang detail yang tidak ada.
 
 ${info}`;
 
@@ -66,7 +69,11 @@ ${info}`;
 
     const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
     const out = JSON.parse(text.replace(/```json|```/gi, '').trim());
-    return json({ aiSummary: String(out.aiSummary || '').trim(), momoNote: String(out.momoNote || '').trim() });
+    const momo = (Array.isArray(out.momo) ? out.momo : [])
+      .map((m) => ({ judul: String(m?.judul || '').trim(), alasan: String(m?.alasan || '').trim() }))
+      .filter((m) => m.judul && m.alasan)
+      .slice(0, 3);
+    return json({ aiSummary: String(out.aiSummary || '').trim(), momo });
   } catch (err) {
     console.error('ai-index:', err?.message || err);
     return json({ error: 'gagal' }, 502);
