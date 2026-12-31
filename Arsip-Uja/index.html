@@ -338,7 +338,7 @@ async function backfill(){
 }
 async function enrichItem(item){
  try{
-  const r=await fetch('/.netlify/functions/ai-index',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({item})});
+  const r=await fetch('https://umemo-api.laudzaputra1008.workers.dev/ai-index',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({item})});
   if(!r.ok)return;
   const {aiSummary,momo}=await r.json();
   if(!momo?.length)return;
@@ -373,7 +373,7 @@ async function curate(q,base=q){
  const local=find(q),pool=[...local,...list().filter(i=>!local.includes(i))].slice(0,40);
  try{
   if(!pool.length)throw Error('kosong');
-  const r=await fetch('/.netlify/functions/ai-search',{method:'POST',signal:c.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({query:q,items:pool.map(i=>({id:idOf(i),title:get(i,'title'),category:catOf(i),tags:tags(i),note:get(i,'note'),aiSummary:i.aiSummary||''}))})});
+  const r=await fetch('https://umemo-api.laudzaputra1008.workers.dev/ai-search',{method:'POST',signal:c.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({query:q,items:pool.map(i=>({id:idOf(i),title:get(i,'title'),category:catOf(i),tags:tags(i),note:get(i,'note'),aiSummary:i.aiSummary||''}))})});
   if(!r.ok)throw Error(String(r.status));
   const d=await r.json();
   if(mine!==seq)return;
@@ -561,7 +561,7 @@ async function grab(){
   const t=setTimeout(()=>c.abort(),ms);
   grabCtl=c;
   try{
-   const r=await fetch('/.netlify/functions/meta?url='+encodeURIComponent(u),{signal:c.signal});
+   const r=await fetch('https://umemo-api.laudzaputra1008.workers.dev/meta?url='+encodeURIComponent(u),{signal:c.signal});
    if(!r.ok)throw Error('HTTP '+r.status);
    return await r.json();
   }finally{clearTimeout(t)}
