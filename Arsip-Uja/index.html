@@ -313,6 +313,7 @@ const sync=()=>queue=queue.then(async()=>{
  try{
   const ok=await pullFromCloud();
   if(ok&&ops.length)await pushToCloud();
+  if(ok)backfill();
  }finally{syncing=false}
 }).catch(e=>console.error(e));
 function scheduleSync(){clearTimeout(syncTimer);syncTimer=setTimeout(()=>{if(!$('#dlg').open)sync()},400)}
@@ -322,15 +323,24 @@ function commit(op,{enrich=false}={}){
  write(STORAGE_KEY+'_pending',ops);write(STORAGE_KEY,doc);render();scheduleSync();
  if(enrich&&op.item)enrichItem(op.item);
 }
+// Item lama: isi momoNote pelan-pelan, maksimal 3 tiap aplikasi dibuka
+let filled=false;
+async function backfill(){
+ if(filled)return;filled=true;
+ for(const i of list().filter(i=>!i.momoNote).slice(0,3)){
+  if($('#dlg').open||!await enrichItem(i))break;
+ }
+}
 async function enrichItem(item){
  try{
   const r=await fetch('/.netlify/functions/ai-index',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({item})});
   if(!r.ok)return;
-  const {aiSummary,embedding}=await r.json();
-  if(!aiSummary&&!embedding?.length)return;
+  const {aiSummary,momoNote}=await r.json();
+  if(!aiSummary&&!momoNote)return;
   const now=list().find(i=>keyOf(i)===keyOf(item));
   if(!now||now.updatedAt!==item.updatedAt)return;
-  commit({key:keyOf(now),item:{...now,aiSummary:aiSummary||now.aiSummary,embedding:embedding?.length?embedding:now.embedding}});
+  commit({key:keyOf(now),item:{...now,aiSummary:aiSummary||now.aiSummary,momoNote:momoNote||now.momoNote}});
+  return true;
  }catch{}
 }
 
