@@ -108,6 +108,14 @@ form input:focus-visible,form select:focus-visible,form textarea:focus-visible{
  box-shadow:0 0 12px -3px rgba(0,157,220,.28),0 0 14px -4px rgba(245,130,31,.20);
 }
 option{color:#000}
+.wa-preview{display:flex;gap:12px;align-items:center;padding:10px 12px;border-radius:16px;background:#17181d;border-left:3px solid var(--tint);box-shadow:inset 0 0 0 1px #ffffff12}
+.wa-thumb{width:76px;height:56px;border-radius:10px;background:#23242b;overflow:hidden;flex:none;display:flex;align-items:center;justify-content:center;font-size:11px;color:#b8b8c2}
+.wa-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.wa-meta{min-width:0;flex:1;display:grid;gap:2px}
+.wa-host{font-size:11px;color:#9ea0ad;text-transform:lowercase}
+.wa-title{font-size:13px;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wa-status{font-size:12px;color:#c9cad4}
+.wa-action{min-height:32px;padding:0 12px;border-radius:99px;background:#ffffff16;font-size:12px;white-space:nowrap}
 .primary{min-height:48px;border-radius:99px;background:#fff;color:#0C0C0D;font-weight:600}
 #toast{position:fixed;left:50%;translate:-50%;top:calc(var(--st) + 12px);z-index:30;width:max-content;max-width:90%;padding:10px 18px;border-radius:20px;background:#fff;color:#0C0C0D}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
@@ -159,7 +167,16 @@ body:has(#dlg[open]) .layer i{animation-play-state:paused}
 <dialog id="dlg" aria-labelledby="mt">
  <h2 id="mt">Labeli Referensi<button class="soft" data-act="close" aria-label="Tutup">✕</button></h2>
  <form id="f">
-  <input name="url" type="url" placeholder="URL postingan" aria-label="URL postingan">
+  <input name="url" type="url" placeholder="URL postingan (IG, TikTok, Canva, web)" aria-label="URL postingan">
+  <div class="wa-preview" id="waPreview" hidden>
+   <div class="wa-thumb" id="waThumb">Preview</div>
+   <div class="wa-meta">
+    <span class="wa-host" id="waHost"></span>
+    <span class="wa-title" id="waTitle">Menyiapkan preview…</span>
+    <span class="wa-status" id="waStatus"></span>
+   </div>
+   <button type="button" class="wa-action" id="waPickFile">Upload</button>
+  </div>
   <input name="title" required placeholder="Judul" aria-label="Judul">
   <div class="row" style="flex-wrap:nowrap"><input name="thumb" placeholder="URL thumbnail" aria-label="URL thumbnail"><button type="button" class="soft" id="grab">Ambil</button></div>
   <input type="file" id="file" accept="image/*" aria-label="Upload gambar">
@@ -177,6 +194,7 @@ body:has(#dlg[open]) .layer i{animation-play-state:paused}
 const SUPABASE_URL='https://krhyweuirpypcrdzwbmt.supabase.co';
 const SUPABASE_ANON_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtyaHl3ZXVpcnB5cGNyZHp3Ym10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgzMDE5OTksImV4cCI6MjExMzg3Nzk5OX0.zagoJFDmjOy6zVSyVQKbSbBQgl6kHHl1rwt3rCyyv6o';
 const STORAGE_BUCKET='umemo-thumbnails';
+const API_BASE='https://umemo-api.laudzaputra1008.workers.dev';
 const TABLE_NAME='arsip_uja_records',RECORD_ID='uja_main_archive',STORAGE_KEY='arsip_uja_cloud_json_v1';
 const CORE=['Architecture','Graphic Design','AI','Pengen kesitu'],CATS=[...CORE,'Lainnya'];
 const TABS=['Semua',...CORE,'Lainnya'];
@@ -241,6 +259,23 @@ async function dataUrlToSupabaseUrl(dataUrl){
  const res=await fetch(dataUrl);
  const blob=await res.blob();
  return uploadBlobToSupabase(blob,'jpg');
+}
+
+async function mirrorRemoteThumb(remoteUrl){
+ if(!/^https?:\/\//i.test(remoteUrl||''))return remoteUrl;
+ if(remoteUrl.startsWith(`${SUPABASE_URL}/storage/v1/object/public/${STORAGE_BUCKET}/`))return remoteUrl;
+ try{
+  const r=await fetch(`${API_BASE}/ingest-thumb`,{
+   method:'POST',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({url:remoteUrl,bucket:STORAGE_BUCKET})
+  });
+  if(r.ok){
+   const d=await r.json();
+   if(d?.thumb)return d.thumb;
+  }
+ }catch{}
+ return remoteUrl;
 }
 
 const CORE_HEX=new Set(['#FDB827','#61BB46','#F5821F','#E03A3E','#963D97','#009DDC']);
@@ -360,7 +395,7 @@ async function backfill(){
 }
 async function enrichItem(item){
  try{
-  const r=await fetch('https://umemo-api.laudzaputra1008.workers.dev/ai-index',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({item})});
+  const r=await fetch(`${API_BASE}/ai-index`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({item})});
   if(!r.ok)return;
   const {aiSummary,momo}=await r.json();
   if(!momo?.length)return;
@@ -395,7 +430,7 @@ async function curate(q,base=q){
  const local=find(q),pool=[...local,...list().filter(i=>!local.includes(i))].slice(0,40);
  try{
   if(!pool.length)throw Error('kosong');
-  const r=await fetch('https://umemo-api.laudzaputra1008.workers.dev/ai-search',{method:'POST',signal:c.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({query:q,items:pool.map(i=>({id:idOf(i),title:get(i,'title'),category:catOf(i),tags:tags(i),note:get(i,'note'),aiSummary:i.aiSummary||''}))})});
+  const r=await fetch(`${API_BASE}/ai-search`,{method:'POST',signal:c.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({query:q,items:pool.map(i=>({id:idOf(i),title:get(i,'title'),category:catOf(i),tags:tags(i),note:get(i,'note'),aiSummary:i.aiSummary||''}))})});
   if(!r.ok)throw Error(String(r.status));
   const d=await r.json();
   if(mine!==seq)return;
@@ -545,6 +580,21 @@ function addCat(){
 }
 
 const f=$('#f'),el=f.elements,dlg=$('#dlg'),newCatInput=$('#newCatInput'),grabBtn=$('#grab');
+const waPreview=$('#waPreview'),waThumb=$('#waThumb'),waHost=$('#waHost'),waTitle=$('#waTitle'),waStatus=$('#waStatus');
+let autoGrabTimer=null,lastAutoUrl='';
+
+function hostOf(u){try{return new URL(u).hostname.replace(/^www\./,'')}catch{return''}}
+function renderPreviewBar({url='',title='',thumb='',state='idle',msg=''}){
+ const h=hostOf(url);
+ if(!url&&!thumb&&state==='idle'){waPreview.hidden=true;return}
+ waPreview.hidden=false;
+ waHost.textContent=h||'link';
+ waTitle.textContent=title||el.title.value.trim()||(state==='loading'?'Mengambil preview…':h||'Referensi');
+ waStatus.textContent=msg||(state==='loading'?'Mengecek metadata & thumbnail…':thumb?'Preview siap':'Preview diblokir sumber · pakai Upload');
+ const s=safe(thumb);
+ waThumb.innerHTML=s?`<img src="${s}" alt="" referrerpolicy="no-referrer">`:(state==='loading'?'…':'No img');
+}
+
 function toggleNewCatInput(){
  const isNew=el.category.value===NEW_CAT_OPT;
  newCatInput.hidden=!isNew;
@@ -561,27 +611,32 @@ function openModal(item,pre={}){
  el.category.value=item?catOf(item):S.cat!='Semua'?S.cat:CATS[0];
  toggleNewCatInput();
  $('#del').hidden=!item;if(!dlg.open)dlg.showModal();
- if(!item&&pre.url)grab();
+ const initUrl=el.url.value.trim(),initThumb=el.thumb.value.trim(),initTitle=el.title.value.trim();
+ if(initUrl||initThumb)renderPreviewBar({url:initUrl,title:initTitle,thumb:initThumb,state:'ready'});
+ else waPreview.hidden=true;
+ if(!item&&pre.url)grab({silent:true});
 }
+
 let grabCtl=null;
-async function grab(){
+async function grab({silent=false,force=false}={}){
  grabCtl?.abort();
  const u=el.url.value.trim();
- if(!u)return toast('Isi URL postingan dulu, ya.');
+ if(!u)return silent?null:toast('Isi URL postingan dulu, ya.');
 
  const yt=u.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/))([\w-]{11})/);
- if(yt)el.thumb.value=`https://i.ytimg.com/vi/${yt[1]}/hqdefault.jpg`;
+ if(yt&&!el.thumb.value)el.thumb.value=`https://i.ytimg.com/vi/${yt[1]}/hqdefault.jpg`;
  const before=el.thumb.value;
 
  grabBtn.disabled=true;
  grabBtn.textContent='…';
+ renderPreviewBar({url:u,title:el.title.value.trim(),thumb:el.thumb.value.trim(),state:'loading',msg:'Mengambil preview seperti WhatsApp…'});
 
  const attempt=async(ms)=>{
   const c=new AbortController();
   const t=setTimeout(()=>c.abort(),ms);
   grabCtl=c;
   try{
-   const r=await fetch('https://umemo-api.laudzaputra1008.workers.dev/meta?url='+encodeURIComponent(u),{signal:c.signal});
+   const r=await fetch(`${API_BASE}/meta?url=${encodeURIComponent(u)}${force?'&force=1':''}`,{signal:c.signal});
    if(!r.ok)throw Error('HTTP '+r.status);
    return await r.json();
   }finally{clearTimeout(t)}
@@ -589,23 +644,52 @@ async function grab(){
 
  try{
   let data;
-  try{data=await attempt(4500)}
+  try{data=await attempt(5000)}
   catch(e){
    if(e?.name==='AbortError'||grabCtl?.signal.aborted)throw e;
-   data=await attempt(5000);
+   data=await attempt(6000);
   }
   if(!dlg.open||el.url.value.trim()!==u)return;
-  const imgUrl=data?.thumb||'';
-  if(!yt&&imgUrl&&!/tiktok-loading/i.test(imgUrl)&&el.thumb.value===before)el.thumb.value=imgUrl;
+  let imgUrl=data?.thumb||'';
+  if(!yt&&imgUrl&&!/tiktok-loading/i.test(imgUrl)&&(force||!el.thumb.value||el.thumb.value===before)){
+   imgUrl=await mirrorRemoteThumb(imgUrl);
+   el.thumb.value=imgUrl;
+  }
   if(!el.title.value&&data?.title)el.title.value=data.title;
-  if(!imgUrl&&!data?.title)toast('Gagal baca preview. Upload gambar atau tempel URL manual.');
+  if(imgUrl||data?.title){
+   renderPreviewBar({url:u,title:el.title.value.trim(),thumb:el.thumb.value.trim(),state:'ready',msg:imgUrl?'Thumbnail tersimpan/siap':'Judul terbaca · thumbnail bisa di-upload'});
+  }else{
+   renderPreviewBar({url:u,title:el.title.value.trim(),thumb:el.thumb.value.trim(),state:'blocked',msg:'Sumber memblokir preview · klik Upload'});
+   if(!silent)toast('Gagal baca preview. Upload gambar atau tempel URL manual.');
+  }
  }catch(err){
-  if(err?.name!=='AbortError')toast('Jaringan HP lagi lambat. Upload gambar aja biar cepat.');
+  if(err?.name!=='AbortError'){
+   renderPreviewBar({url:u,title:el.title.value.trim(),thumb:el.thumb.value.trim(),state:'blocked',msg:'Timeout/diblokir · klik Upload'});
+   if(!silent)toast('Preview gagal diambil. Upload gambar aja biar cepat.');
+  }
  }finally{
   grabBtn.disabled=false;
   grabBtn.textContent='Ambil';
  }
 }
+
+function scheduleAutoGrab(){
+ clearTimeout(autoGrabTimer);
+ const u=el.url.value.trim();
+ if(!/^https?:\/\//i.test(u)){renderPreviewBar({state:'idle'});return}
+ renderPreviewBar({url:u,title:el.title.value.trim(),thumb:el.thumb.value.trim(),state:'loading',msg:'Menunggu selesai paste…'});
+ autoGrabTimer=setTimeout(()=>{
+  if(u===lastAutoUrl&&el.thumb.value.trim())return;
+  lastAutoUrl=u;
+  grab({silent:true});
+ },550);
+}
+
+el.url.addEventListener('input',scheduleAutoGrab);
+el.url.addEventListener('paste',()=>setTimeout(scheduleAutoGrab,40));
+el.thumb.addEventListener('input',()=>renderPreviewBar({url:el.url.value.trim(),title:el.title.value.trim(),thumb:el.thumb.value.trim(),state:'ready'}));
+$('#waPickFile').onclick=()=>$('#file').click();
+
 $('#file').onchange=async e=>{
  const file=e.target.files[0];if(!file)return;
  const img=new Image(),src=URL.createObjectURL(file);img.src=src;
@@ -618,9 +702,11 @@ $('#file').onchange=async e=>{
   if(blob){
    try{
     el.thumb.value=await uploadBlobToSupabase(blob,'jpg');
+    renderPreviewBar({url:el.url.value.trim(),title:el.title.value.trim(),thumb:el.thumb.value.trim(),state:'ready',msg:'Tersimpan permanen di Supabase Storage'});
     toast('Thumbnail tersimpan di Supabase Storage.');
    }catch{
     el.thumb.value=c.toDataURL('image/jpeg',.76);
+    renderPreviewBar({url:el.url.value.trim(),title:el.title.value.trim(),thumb:el.thumb.value.trim(),state:'ready',msg:'Cache lokal (cek policy bucket)'});
     toast('Upload bucket gagal, pakai cache lokal dulu.');
    }
   }
@@ -646,8 +732,11 @@ f.onsubmit=async e=>{
     write(STORAGE_KEY+'_pending',ops);write(STORAGE_KEY,doc);
    }
   }
-  if(/^data:image\//i.test(el.thumb.value.trim())){
-   try{el.thumb.value=await dataUrlToSupabaseUrl(el.thumb.value.trim())}catch{}
+  const rawThumb=el.thumb.value.trim();
+  if(/^data:image\//i.test(rawThumb)){
+   try{el.thumb.value=await dataUrlToSupabaseUrl(rawThumb)}catch{}
+  }else if(/^https?:\/\//i.test(rawThumb)&&!rawThumb.startsWith(`${SUPABASE_URL}/storage/v1/object/public/${STORAGE_BUCKET}/`)){
+   el.thumb.value=await mirrorRemoteThumb(rawThumb);
   }
   const item=editing?{...editing}:{id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),createdAt:new Date().toISOString()};
   for(const n in ALIAS){
@@ -666,7 +755,7 @@ $('#del').onclick=()=>{
  if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tekan sekali lagi untuk menghapus';return}
  commit({key:keyOf(editing),del:true});dlg.close();
 };
-dlg.onclose=()=>{grabCtl?.abort();grabBtn.disabled=false;grabBtn.textContent='Ambil';scheduleSync();const b=$('#del');delete b.dataset.sure;b.textContent='Hapus referensi';newCatInput.hidden=true;newCatInput.required=false;newCatInput.value='';};
+dlg.onclose=()=>{clearTimeout(autoGrabTimer);lastAutoUrl='';grabCtl?.abort();grabBtn.disabled=false;grabBtn.textContent='Ambil';scheduleSync();const b=$('#del');delete b.dataset.sure;b.textContent='Hapus referensi';newCatInput.hidden=true;newCatInput.required=false;newCatInput.value='';};
 
 document.addEventListener('click',e=>{
  const t=e.target.closest('[data-act],[data-edit],[data-cat],[data-start],[data-refine]');if(!t)return;
@@ -684,7 +773,7 @@ document.addEventListener('click',e=>{
  else if(d.act=='retry')curate(S.q,S.base);
  else{d.act=='only'?S.only=!S.only:S.all=!S.all;render()}
 });
-$('#grab').onclick=grab;
+$('#grab').onclick=()=>grab({force:true});
 $('#status').onclick=sync;
 $('#home').onclick=e=>{e.preventDefault();reset()};
 $('#q').oninput=e=>{e.target.value?paint():reset()};
