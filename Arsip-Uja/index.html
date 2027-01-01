@@ -393,35 +393,44 @@ const isStored=t=>/^data:image\//i.test(t)||t.startsWith(`${SUPABASE_URL}/storag
 async function browserThumb(u){
  const get=async url=>(await fetch(url,{signal:AbortSignal.timeout(7000)})).json();
  const ok=t=>t&&!/tiktok-loading/i.test(t)?t:'';
- if(/tiktok\.com/i.test(u))try{
-  const d=await get('https://www.tiktok.com/oembed?url='+encodeURIComponent(u));
-  if(ok(d.thumbnail_url))return{title:d.title,thumb:d.thumbnail_url};
- }catch{}
  try{
   const {data}=await get('https://api.microlink.io/?url='+encodeURIComponent(u));
   return{title:data?.title,thumb:ok(data?.image?.url)};
  }catch{return{}}
 }
 
-// Cover lama yang masih numpang di server orang: ambil ulang, maksimal 5 tiap dibuka
+// Logo platform yang kesimpan sebagai cover biasanya berukuran mungil
+async function isLogo(t){
+ if(!t.startsWith(`${SUPABASE_URL}/storage/`))return false;
+ try{const n=Number((await fetch(t,{method:'HEAD'})).headers.get('content-length'));return n>0&&n<12000}catch{return false}
+}
+// Cover mati atau cuma logo: ambil ulang semuanya, satu per satu dengan jeda
 let repaired=false;
 async function repairThumbs(){
  if(repaired)return;repaired=true;
- const tried=read('umemo_repair',{}),day=864e5;
- const todo=list().filter(i=>/^https?:/i.test(get(i,'url'))&&!isStored(get(i,'thumb'))&&!(Date.now()-tried[idOf(i)]<day)).slice(0,5);
- for(const i of todo){
+ const tried=read('umemo_repair',{}),day=864e5,todo=[];
+ for(const i of list()){
+  if(!/^https?:/i.test(get(i,'url'))||Date.now()-tried[idOf(i)]<day)continue;
+  const t=get(i,'thumb');
+  if(!isStored(t)||await isLogo(t))todo.push(i);
+ }
+ let done=0;
+ for(const [k,i] of todo.slice(0,40).entries()){
   if($('#dlg').open)break;
+  toast(`MOMO lagi mulihin cover ${k+1}/${Math.min(40,todo.length)}…`);
   const u=get(i,'url');
   try{
    let thumb='';
    try{thumb=(await(await fetch(`${API_BASE}/meta?url=${encodeURIComponent(u)}`,{signal:AbortSignal.timeout(25000)})).json()).thumb||''}catch{}
-   if(!thumb)thumb=(await browserThumb(u)).thumb||get(i,'thumb');
+   if(!thumb&&!isStored(get(i,'thumb')))thumb=get(i,'thumb');
    if(thumb&&!isStored(thumb))thumb=await mirrorRemoteThumb(thumb);
    const now=list().find(x=>idOf(x)===idOf(i));
-   if(now&&thumb&&isStored(thumb)&&!$('#dlg').open)commit({key:keyOf(now),item:{...now,[field(now,'thumb')]:thumb}});
+   if(now&&thumb&&isStored(thumb)&&!(await isLogo(thumb))&&!$('#dlg').open){commit({key:keyOf(now),item:{...now,[field(now,'thumb')]:thumb}});done++}
    else{tried[idOf(i)]=Date.now();write('umemo_repair',tried)}
   }catch{}
+  await new Promise(r=>setTimeout(r,1500));
  }
+ if(todo.length)toast(`${done} cover pulih, ${todo.length-done} belum.`);
 }
 
 let filled=false;
@@ -689,7 +698,7 @@ async function grab({silent=false,force=false}={}){
   }
   if(!dlg.open||el.url.value.trim()!==u)return;
   let imgUrl=data?.thumb||'';
-  if(!imgUrl&&!yt){
+  if(!imgUrl&&!yt&&!silent){ // microlink gratis ada batasnya: cuma saat tombol Ambil ditekan
    const b=await browserThumb(u);
    if(!dlg.open||el.url.value.trim()!==u)return;
    imgUrl=b.thumb||'';
