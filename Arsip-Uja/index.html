@@ -395,7 +395,7 @@ const sync=()=>queue=queue.then(async()=>{
  try{
   const ok=await pullFromCloud();
   if(ok&&ops.length)await pushToCloud();
-  if(ok)repairThumbs().then(backfill);
+  if(ok){refreshIdeas();repairThumbs().then(backfill)}
  }finally{syncing=false}
 }).catch(e=>console.error(e));
 function scheduleSync(){clearTimeout(syncTimer);syncTimer=setTimeout(()=>{if(!$('#dlg').open)sync()},400)}
@@ -486,7 +486,7 @@ let seq=0,ctrl=null;
 function cancel(){seq++;ctrl?.abort()}
 function reset(){
  cancel();Object.assign(S,{cat:'Semua',q:'',base:'',status:'idle',summary:'',picks:new Map(),only:false,all:false});
- $('#q').value='';render();
+ $('#q').value='';pickIdeas();render();
 }
 async function curate(q,base=q){
  q=q.trim();if(!q)return reset();
@@ -608,7 +608,37 @@ function paintGrid(html){
  next.forEach((x,i)=>{if(g.children[i]!==x)g.insertBefore(x,g.children[i]||null)});
  while(g.children.length>next.length)g.lastElementChild.remove();
 }
+// ===== Chip ide dinamis =====
+const WILD=['warna yang jarang kupakai','kalau poster jadi bangunan','tekstur dari dapur','ide dari hal sepele','suasana sore yang hangat','yang paling nyeleneh','gabungan alam dan tipografi','bentuk lengkung yang tenang'];
+let shownIdeas=[];
+function localIdeas(){
+ const recent=list().slice(0,8);
+ const words=[...new Set(recent.flatMap(i=>tags(i).split(',').map(t=>t.trim().toLowerCase())).filter(t=>t&&t.length<20))];
+ const cats=[...new Set(recent.map(catOf).filter(c=>c!='Lainnya'))].map(c=>label(c).toLowerCase());
+ return[...words.slice(0,5).map(w=>`lebih banyak soal ${w}`),...cats.slice(0,3).map(c=>`yang baru di ${c}`)];
+}
+function pickIdeas(){
+ const ai=read('umemo_ideas',{}).ideas||[];
+ const base=[...new Set(ai.length?ai:[...localIdeas(),...WILD])];
+ const fresh=base.filter(x=>!shownIdeas.includes(x));
+ shownIdeas=(fresh.length>=4?fresh:base).sort(()=>Math.random()-.5).slice(0,4);
+}
+let ideasAsked=false;
+async function refreshIdeas(){
+ const items=list().slice(0,12);
+ if(ideasAsked||!items.length)return;ideasAsked=true;
+ const cache=read('umemo_ideas',{}),sig=idOf(items[0]);
+ if(cache.sig===sig&&Date.now()-cache.at<6*36e5)return;
+ try{
+  const r=await fetch(`${API_BASE}/ai-ideas`,{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(15000),body:JSON.stringify({items:items.map(i=>({title:get(i,'title'),category:catOf(i),tags:tags(i),note:get(i,'note')}))})});
+  const{ideas}=await r.json();
+  if(!ideas?.length)return;
+  write('umemo_ideas',{ideas,sig,at:Date.now()});pickIdeas();render();
+ }catch{}
+}
+
 function render(){
+ if(!shownIdeas.length&&list().length)pickIdeas();
  syncCats();
  const searching=S.status!='idle';
  let items=list(),total=items.length;
@@ -629,7 +659,7 @@ function render(){
  $('#retry').hidden=S.status!='fallback';
  $('#av').classList.toggle('busy',S.status=='loading');
  if(S.status!=last){last=S.status;say(S.status=='idle'?'Halo Uja,\nmau cari referensi apa?':S.status=='loading'?any(['Bentar, aku bongkar arsipmu dulu…','MOMO lagi milah-milah, tunggu ya…','Sebentar, aku cocokin satu-satu…']):S.summary,S.status!='idle')}
- $('#starters').innerHTML=S.status=='loading'?'':(searching?REFINES:STARTERS).map(t=>`<button class="soft" data-${searching?'refine':'start'}="${esc(t)}">${searching?'+ ':''}${esc(t)}</button>`).join('');
+ $('#starters').innerHTML=S.status=='loading'?'':(searching?'':'<button class="soft" data-act="shuffle" aria-label="Acak ide">↻</button>')+(searching?REFINES:shownIdeas.length?shownIdeas:STARTERS).map(t=>`<button class="soft" data-${searching?'refine':'start'}="${esc(t)}">${searching?'+ ':''}${esc(t)}</button>`).join('');
  $('#cats').innerHTML=TABS.slice(0,-1).map(c=>`<button class="soft" data-cat="${esc(c)}" aria-pressed="${S.cat==c}"><i style="background:${hex(moodOf(c)[0])}"></i>${esc(label(c))}</button>`).join('')+`<button class="soft" data-act="more" aria-expanded="${open}" aria-pressed="${!TABS.slice(0,-1).includes(S.cat)}">Lainnya</button>`;
  $('#more').hidden=!open;
  $('#more').innerHTML=CATS.slice(4).map(c=>`<button class="soft" data-cat="${esc(c)}" aria-pressed="${S.cat==c}"><i style="background:${hex(moodOf(c)[0])}"></i>${esc(label(c))}</button>`).join('')+(adding?'<input id="nc" maxlength="30" placeholder="mis. Ide Pernikahan" aria-label="Nama kategori baru"><button class="soft" data-act="save">Simpan</button>':'<button class="soft" data-act="new">+ Tambah kategori</button>');
@@ -836,6 +866,7 @@ document.addEventListener('click',e=>{
  else if(d.cat){S.cat=d.cat;if(S.status=='idle')$('#q').value='';render()}
  else if(d.start)curate(d.start);
  else if(d.refine)curate(`${S.base}, ${d.refine}`,S.base);
+ else if(d.act=='shuffle'){pickIdeas();render()}
  else if(d.act=='more'){open=!open;adding=false;render()}
  else if(d.act=='new'){adding=true;render();$('#nc').focus()}
  else if(d.act=='save')addCat();
