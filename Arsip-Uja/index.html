@@ -667,7 +667,7 @@ async function grab({silent=false,force=false}={}){
 
  grabBtn.disabled=true;
  grabBtn.textContent='…';
- renderPreviewBar({url:u,title:el.title.value.trim(),thumb:el.thumb.value.trim(),state:'loading',msg:'Mengambil preview seperti WhatsApp…'});
+ renderPreviewBar({url:u,title:el.title.value.trim(),thumb:el.thumb.value.trim(),state:'loading',msg:'Mengambil preview…'});
 
  const attempt=async(ms)=>{
   const c=new AbortController();
