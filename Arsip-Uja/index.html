@@ -145,6 +145,21 @@ body:has(#dlg[open]) .layer i{animation-play-state:paused}
 .card.in.soft-blur{animation-name:lembut-blur}
 @keyframes lembut{from{opacity:0;transform:translateY(22px) scale(.97)}}
 @keyframes lembut-blur{from{opacity:0;transform:translateY(22px) scale(.97);filter:blur(10px)}}
+/* ===== liquid glass + glow 6 warna ===== */
+#toast,.round{background:linear-gradient(160deg,#ffffff2e,#ffffff0f 45%,#ffffff1a);-webkit-backdrop-filter:blur(18px) saturate(1.8);backdrop-filter:blur(18px) saturate(1.8);border:1px solid #ffffff2e;box-shadow:inset 0 1px 0 #ffffff59,inset 0 -1px 0 #ffffff14,0 8px 24px #0006;color:#fff}
+#toast{overflow:hidden;padding:12px 20px;border-radius:24px;font-size:14px;background-color:#1c1c2099;text-align:center}
+#toast.bar{width:min(340px,90%);padding-bottom:18px}
+#toast.bar::after{content:"";position:absolute;left:16px;bottom:8px;height:3px;border-radius:9px;width:calc((100% - 32px)*var(--p));background:linear-gradient(90deg,#61BB46,#FDB827,#F5821F,#E03A3E,#963D97,#009DDC);transition:width .5s}
+.round{font-weight:300;font-size:28px;line-height:1;transition:scale .18s,background .25s}
+.round:hover{background-color:#ffffff1f}.round:active{scale:.92}
+.box{position:relative}
+.box::before,.box::after{content:"";position:absolute;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .45s;background:linear-gradient(90deg,#61BB46,#FDB827,#F5821F,#E03A3E,#963D97,#009DDC,#61BB46);background-size:200% 100%}
+.box::before{inset:0;padding:1.5px;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+.box::after{inset:-2px;z-index:-1;filter:blur(14px)}
+.box:has(#q:focus)::before{opacity:1;animation:flow 4s linear infinite}
+.box:has(#q:focus)::after{opacity:.75;animation:flow 4s linear infinite}
+@keyframes flow{to{background-position:-200% 0}}
+#q:focus,#q:focus-visible{outline:none}
 </style>
 </head>
 <body>
@@ -219,7 +234,11 @@ const moodOf=m=>MOOD[m]||MOOD['Lainnya'];
 const any=a=>a[Math.random()*a.length|0];
 
 let timer;
-function toast(t){const n=$('#toast');if(!n)return;(dlg?.open?dlg:document.body).append(n);n.textContent=t;n.hidden=false;clearTimeout(timer);timer=setTimeout(()=>n.hidden=true,3500)}
+function toast(t,progress){
+ const n=$('#toast');if(!n)return;(dlg?.open?dlg:document.body).append(n);
+ n.textContent=t;n.hidden=false;n.classList.toggle('bar',progress!==undefined);n.style.setProperty('--p',progress||0);
+ clearTimeout(timer);timer=setTimeout(()=>n.hidden=true,progress!==undefined?30000:3500);
+}
 addEventListener('error',e=>{if(e?.target&&e.target.tagName==='IMG')return;toast(`Error: ${e.message||'script'}`)});
 addEventListener('unhandledrejection',e=>toast(`Error: ${e.reason?.message||e.reason||'jaringan'}`));
 
@@ -417,7 +436,7 @@ async function repairThumbs(){
  let done=0;
  for(const [k,i] of todo.slice(0,40).entries()){
   if($('#dlg').open)break;
-  toast(`MOMO lagi mulihin cover ${k+1}/${Math.min(40,todo.length)}…`);
+  toast(`MOMO lagi mulihin cover ${k+1}/${Math.min(40,todo.length)}…`,(k+1)/Math.min(40,todo.length));
   const u=get(i,'url');
   try{
    let thumb='';
