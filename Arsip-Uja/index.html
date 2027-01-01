@@ -376,7 +376,7 @@ const sync=()=>queue=queue.then(async()=>{
  try{
   const ok=await pullFromCloud();
   if(ok&&ops.length)await pushToCloud();
-  if(ok)backfill();
+  if(ok)repairThumbs().then(backfill);
  }finally{syncing=false}
 }).catch(e=>console.error(e));
 function scheduleSync(){clearTimeout(syncTimer);syncTimer=setTimeout(()=>{if(!$('#dlg').open)sync()},400)}
@@ -386,6 +386,44 @@ function commit(op,{enrich=false}={}){
  write(STORAGE_KEY+'_pending',ops);write(STORAGE_KEY,doc);render();scheduleSync();
  if(enrich&&op.item)enrichItem(op.item);
 }
+// ===== Cover permanen: simpan semua ke Supabase Storage =====
+const isStored=t=>/^data:image\//i.test(t)||t.startsWith(`${SUPABASE_URL}/storage/v1/object/public/`)||/^https:\/\/i\.ytimg\.com\//.test(t);
+
+// Cadangan dari browser (IP-mu sendiri) kalau Worker diblokir sumber
+async function browserThumb(u){
+ const get=async url=>(await fetch(url,{signal:AbortSignal.timeout(7000)})).json();
+ const ok=t=>t&&!/tiktok-loading/i.test(t)?t:'';
+ if(/tiktok\.com/i.test(u))try{
+  const d=await get('https://www.tiktok.com/oembed?url='+encodeURIComponent(u));
+  if(ok(d.thumbnail_url))return{title:d.title,thumb:d.thumbnail_url};
+ }catch{}
+ try{
+  const {data}=await get('https://api.microlink.io/?url='+encodeURIComponent(u));
+  return{title:data?.title,thumb:ok(data?.image?.url)};
+ }catch{return{}}
+}
+
+// Cover lama yang masih numpang di server orang: ambil ulang, maksimal 5 tiap dibuka
+let repaired=false;
+async function repairThumbs(){
+ if(repaired)return;repaired=true;
+ const tried=read('umemo_repair',{}),day=864e5;
+ const todo=list().filter(i=>/^https?:/i.test(get(i,'url'))&&!isStored(get(i,'thumb'))&&!(Date.now()-tried[idOf(i)]<day)).slice(0,5);
+ for(const i of todo){
+  if($('#dlg').open)break;
+  const u=get(i,'url');
+  try{
+   let thumb='';
+   try{thumb=(await(await fetch(`${API_BASE}/meta?url=${encodeURIComponent(u)}`,{signal:AbortSignal.timeout(25000)})).json()).thumb||''}catch{}
+   if(!thumb)thumb=(await browserThumb(u)).thumb||get(i,'thumb');
+   if(thumb&&!isStored(thumb))thumb=await mirrorRemoteThumb(thumb);
+   const now=list().find(x=>idOf(x)===idOf(i));
+   if(now&&thumb&&isStored(thumb)&&!$('#dlg').open)commit({key:keyOf(now),item:{...now,[field(now,'thumb')]:thumb}});
+   else{tried[idOf(i)]=Date.now();write('umemo_repair',tried)}
+  }catch{}
+ }
+}
+
 let filled=false;
 async function backfill(){
  if(filled)return;filled=true;
@@ -651,6 +689,12 @@ async function grab({silent=false,force=false}={}){
   }
   if(!dlg.open||el.url.value.trim()!==u)return;
   let imgUrl=data?.thumb||'';
+  if(!imgUrl&&!yt){
+   const b=await browserThumb(u);
+   if(!dlg.open||el.url.value.trim()!==u)return;
+   imgUrl=b.thumb||'';
+   if(b.title&&!data.title)data.title=b.title;
+  }
   if(!yt&&imgUrl&&!/tiktok-loading/i.test(imgUrl)&&(force||!el.thumb.value||el.thumb.value===before)){
    imgUrl=await mirrorRemoteThumb(imgUrl);
    el.thumb.value=imgUrl;
