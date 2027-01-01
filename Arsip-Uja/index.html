@@ -618,7 +618,7 @@ function localIdeas(){
  return[...words.slice(0,5).map(w=>`lebih banyak soal ${w}`),...cats.slice(0,3).map(c=>`yang baru di ${c}`)];
 }
 function pickIdeas(){
- const ai=read('umemo_ideas',{}).ideas||[];
+ const ai=read('umemo_ideas2',{}).ideas||[];
  const base=[...new Set(ai.length?ai:[...localIdeas(),...WILD])];
  const fresh=base.filter(x=>!shownIdeas.includes(x));
  shownIdeas=(fresh.length>=4?fresh:base).sort(()=>Math.random()-.5).slice(0,4);
@@ -627,13 +627,13 @@ let ideasAsked=false;
 async function refreshIdeas(){
  const items=list().slice(0,12);
  if(ideasAsked||!items.length)return;ideasAsked=true;
- const cache=read('umemo_ideas',{}),sig=idOf(items[0]);
+ const cache=read('umemo_ideas2',{}),sig=idOf(items[0]);
  if(cache.sig===sig&&Date.now()-cache.at<6*36e5)return;
  try{
-  const r=await fetch(`${API_BASE}/ai-ideas`,{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(15000),body:JSON.stringify({items:items.map(i=>({title:get(i,'title'),category:catOf(i),tags:tags(i),note:get(i,'note')}))})});
+  const r=await fetch(`${API_BASE}/ai-ideas`,{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(15000),body:JSON.stringify({items:items.map(i=>({title:get(i,'title'),category:catOf(i),tags:tags(i),note:get(i,'note'),aiSummary:i.aiSummary||''}))})});
   const{ideas}=await r.json();
   if(!ideas?.length)return;
-  write('umemo_ideas',{ideas,sig,at:Date.now()});pickIdeas();render();
+  write('umemo_ideas2',{ideas,sig,at:Date.now()});pickIdeas();render();
  }catch{}
 }
 
