@@ -66,7 +66,6 @@ h1 span{color:#fff}
 .box input{flex:1;min-width:0;height:48px;padding:0 14px;border:0;background:none;font-size:16px}
 .round{flex:none;width:48px;height:48px;border-radius:50%;background:#fff;color:#0C0C0D;font-size:24px}
 
-/* Quiet Recessed Glass modal (no outer glow, 6-color focus only on inputs/selects) */
 @keyframes umemoFlow{
  0%{background-position:0% 50%}
  50%{background-position:100% 50%}
@@ -134,7 +133,6 @@ h1 .momo{display:block;width:44px;height:44px;margin-bottom:12px}
 #more{padding:10px;border-radius:22px;background:#19191cf2}#more .soft i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px}
 #more input{min-width:0;flex:1;padding:0 14px;border:0;border-radius:99px;background:#ffffff0f;font-size:16px}
 body:has(#dlg[open]) .layer i{animation-play-state:paused}
-/* kartu melayang lembut saat pertama muncul */
 .card.in{animation:lembut .75s cubic-bezier(.2,.7,.2,1) calc(var(--i)*80ms) backwards}
 .card.in.soft-blur{animation-name:lembut-blur}
 @keyframes lembut{from{opacity:0;transform:translateY(22px) scale(.97)}}
@@ -178,6 +176,7 @@ body:has(#dlg[open]) .layer i{animation-play-state:paused}
 <script>
 const SUPABASE_URL='https://krhyweuirpypcrdzwbmt.supabase.co';
 const SUPABASE_ANON_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtyaHl3ZXVpcnB5cGNyZHp3Ym10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgzMDE5OTksImV4cCI6MjExMzg3Nzk5OX0.zagoJFDmjOy6zVSyVQKbSbBQgl6kHHl1rwt3rCyyv6o';
+const STORAGE_BUCKET='umemo-thumbnails';
 const TABLE_NAME='arsip_uja_records',RECORD_ID='uja_main_archive',STORAGE_KEY='arsip_uja_cloud_json_v1';
 const CORE=['Architecture','Graphic Design','AI','Pengen kesitu'],CATS=[...CORE,'Lainnya'];
 const TABS=['Semua',...CORE,'Lainnya'];
@@ -220,6 +219,29 @@ const tags=i=>[].concat(get(i,'tags')).filter(Boolean).join(', ');
 const catOf=i=>{const v=String(get(i,'category')).trim();return !v||same(v,'Umum')?'Lainnya':CATS.find(c=>same(c,v))||v};
 const idOf=i=>keyOf(i).trim();
 const label=c=>c=='Pengen kesitu'?'Pengen Kesitu':c=='Lainnya'?'Umum':c;
+
+async function uploadBlobToSupabase(blob,ext='jpg'){
+ const name=`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,7)}.${ext}`;
+ const path=`thumbs/${name}`;
+ const res=await fetch(`${SUPABASE_URL}/storage/v1/object/${STORAGE_BUCKET}/${path}`,{
+  method:'POST',
+  headers:{
+   apikey:SUPABASE_ANON_KEY,
+   Authorization:'Bearer '+SUPABASE_ANON_KEY,
+   'Content-Type':blob.type||'image/jpeg',
+   'x-upsert':'true'
+  },
+  body:blob
+ });
+ if(!res.ok)throw Error('Upload '+res.status);
+ return `${SUPABASE_URL}/storage/v1/object/public/${STORAGE_BUCKET}/${path}`;
+}
+
+async function dataUrlToSupabaseUrl(dataUrl){
+ const res=await fetch(dataUrl);
+ const blob=await res.blob();
+ return uploadBlobToSupabase(blob,'jpg');
+}
 
 const CORE_HEX=new Set(['#FDB827','#61BB46','#F5821F','#E03A3E','#963D97','#009DDC']);
 function hslToHex(h,s,l){
@@ -329,7 +351,6 @@ function commit(op,{enrich=false}={}){
  write(STORAGE_KEY+'_pending',ops);write(STORAGE_KEY,doc);render();scheduleSync();
  if(enrich&&op.item)enrichItem(op.item);
 }
-// Item lama: isi judul & alasan MOMO pelan-pelan, maksimal 3 tiap aplikasi dibuka
 let filled=false;
 async function backfill(){
  if(filled)return;filled=true;
@@ -468,8 +489,6 @@ function syncCats(){
  if(v)sel.value=v;
 }
 
-// Kartu yang sudah tampil dipakai ulang, jadi nggak ngeblink tiap render.
-// Hanya kartu yang baru muncul yang dianimasikan.
 function paintGrid(html){
  const g=$('#grid'),t=document.createElement('template');t.innerHTML=html;
  const old=new Map([...g.children].map(x=>[x.dataset.id,x]));
@@ -595,34 +614,52 @@ $('#file').onchange=async e=>{
   const c=document.createElement('canvas'),k=Math.min(1,900/Math.max(img.width,img.height)),x=c.getContext('2d');
   c.width=img.width*k;c.height=img.height*k;
   x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
-  el.thumb.value=c.toDataURL('image/jpeg',.76);
+  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.78));
+  if(blob){
+   try{
+    el.thumb.value=await uploadBlobToSupabase(blob,'jpg');
+    toast('Thumbnail tersimpan di Supabase Storage.');
+   }catch{
+    el.thumb.value=c.toDataURL('image/jpeg',.76);
+    toast('Upload bucket gagal, pakai cache lokal dulu.');
+   }
+  }
  }catch{toast('Gambar tidak bisa dibaca. Coba JPG atau PNG.')}
  URL.revokeObjectURL(src);
 };
-f.onsubmit=e=>{
+f.onsubmit=async e=>{
  e.preventDefault();
- let chosenCat=el.category.value;
- if(chosenCat===NEW_CAT_OPT){
-  const rawName=newCatInput.value.trim();
-  if(!rawName){newCatInput.focus();return toast('Ketik nama kategori barunya dulu.');}
-  const existing=['Semua','Umum',...CATS].find(c=>same(c,rawName));
-  if(existing){
-   chosenCat=existing==='Umum'?'Lainnya':existing;
-  }else{
-   chosenCat=rawName;
-   const catOp={cat:{name:rawName,slot:CATS.length-5,color:pickDistinctColor()}};
-   ops.push(catOp);doc=apply(doc,catOp);
-   write(STORAGE_KEY+'_pending',ops);write(STORAGE_KEY,doc);
+ const saveBtn=f.querySelector('.primary');
+ saveBtn.disabled=true;
+ try{
+  let chosenCat=el.category.value;
+  if(chosenCat===NEW_CAT_OPT){
+   const rawName=newCatInput.value.trim();
+   if(!rawName){newCatInput.focus();return toast('Ketik nama kategori barunya dulu.');}
+   const existing=['Semua','Umum',...CATS].find(c=>same(c,rawName));
+   if(existing){
+    chosenCat=existing==='Umum'?'Lainnya':existing;
+   }else{
+    chosenCat=rawName;
+    const catOp={cat:{name:rawName,slot:CATS.length-5,color:pickDistinctColor()}};
+    ops.push(catOp);doc=apply(doc,catOp);
+    write(STORAGE_KEY+'_pending',ops);write(STORAGE_KEY,doc);
+   }
   }
+  if(/^data:image\//i.test(el.thumb.value.trim())){
+   try{el.thumb.value=await dataUrlToSupabaseUrl(el.thumb.value.trim())}catch{}
+  }
+  const item=editing?{...editing}:{id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),createdAt:new Date().toISOString()};
+  for(const n in ALIAS){
+   let v=n=='category'?chosenCat:el[n].value.trim();
+   if(n=='tags'){const a=v.split(',').map(t=>t.trim()).filter(Boolean);v=typeof item[field(item,n)]=='string'?a.join(', '):a}
+   item[field(item,n)]=v;
+  }
+  item.updatedAt=new Date().toISOString();
+  commit({key:editing?keyOf(editing):keyOf(item),item},{enrich:true});dlg.close();
+ }finally{
+  saveBtn.disabled=false;
  }
- const item=editing?{...editing}:{id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),createdAt:new Date().toISOString()};
- for(const n in ALIAS){
-  let v=n=='category'?chosenCat:el[n].value.trim();
-  if(n=='tags'){const a=v.split(',').map(t=>t.trim()).filter(Boolean);v=typeof item[field(item,n)]=='string'?a.join(', '):a}
-  item[field(item,n)]=v;
- }
- item.updatedAt=new Date().toISOString();
- commit({key:editing?keyOf(editing):keyOf(item),item},{enrich:true});dlg.close();
 };
 $('#del').onclick=()=>{
  const b=$('#del');
@@ -677,7 +714,6 @@ if(share.has){
  requestAnimationFrame(()=>setTimeout(boot));
 }else boot();
 
-// Fallback aman tanpa R2: kalau thumbnail 403/gagal dimuat, ganti jadi label sumber yang rapi
 (()=>{
  const applyFallback=img=>{
   if(!img||img.dataset.fbDone==='1')return;
