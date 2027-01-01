@@ -633,7 +633,7 @@ async function grab({silent=false,force=false}={}){
 
  const attempt=async(ms)=>{
   const c=new AbortController();
-  const t=setTimeout(()=>c.abort(),ms);
+  const t=setTimeout(()=>c.abort(new DOMException('timeout','TimeoutError')),ms);
   grabCtl=c;
   try{
    const r=await fetch(`${API_BASE}/meta?url=${encodeURIComponent(u)}${force?'&force=1':''}`,{signal:c.signal});
@@ -644,7 +644,7 @@ async function grab({silent=false,force=false}={}){
 
  try{
   let data;
-  try{data=await attempt(5000)}
+  try{data=await attempt(25000)}
   catch(e){
    if(e?.name==='AbortError'||grabCtl?.signal.aborted)throw e;
    data=await attempt(6000);
